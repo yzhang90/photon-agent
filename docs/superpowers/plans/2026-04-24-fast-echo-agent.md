@@ -79,7 +79,7 @@ node_modules/
 .DS_Store
 ```
 
-(Note: `bun.lockb` is intentionally **not** ignored — Bun recommends committing it.)
+(Note: `bun.lock` is intentionally **not** ignored — Bun recommends committing it.)
 
 - [ ] **Step 4: Verify scaffolding**
 
@@ -99,13 +99,13 @@ git commit -m "chore: scaffold bun + typescript project"
 
 **Files:**
 - Modify: `package.json` (via `bun add`)
-- Create: `bun.lockb`
+- Create: `bun.lock`
 - Create: `node_modules/` (not committed)
 
 - [ ] **Step 1: Install `spectrum-ts`**
 
 Run: `bun add spectrum-ts`
-Expected: exits 0, adds a version pin under `dependencies` in `package.json`, creates `bun.lockb`.
+Expected: exits 0, adds a version pin under `dependencies` in `package.json`, creates `bun.lock`.
 
 - [ ] **Step 2: Install dev deps**
 
@@ -117,15 +117,14 @@ Expected: exits 0, entries appear under `devDependencies` in `package.json`.
 Run: `bun pm ls | head -20`
 Expected output includes a `spectrum-ts@<version>` line.
 
-- [ ] **Step 4: Confirm typecheck still clean with no source files**
+- [ ] **Step 4: Skip typecheck for now**
 
-Run: `bun run typecheck`
-Expected: exits 0 with no output (no `.ts` files yet).
+`tsc --noEmit` fails with `TS18003` when zero `.ts` files exist, because `tsconfig.json` has `include: ["**/*.ts"]`. This is expected. Typecheck will first run meaningfully after Task 5 creates `index.ts`. Do not modify `tsconfig.json` to work around this.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add package.json bun.lockb
+git add package.json bun.lock
 git commit -m "chore: install spectrum-ts and dev dependencies"
 ```
 
