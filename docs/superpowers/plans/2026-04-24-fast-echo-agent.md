@@ -220,7 +220,12 @@ git commit -m "chore: add .env.example template"
 
 - [ ] **Step 1: Write `index.ts`**
 
-Create file `index.ts`. Use the exact field names resolved in Task 3. The version below reflects the docs quickstart and the spec's best guesses — **substitute the verified names if Task 3 showed different ones**.
+Create file `index.ts` with the exact content below. Notes:
+
+- `message.content` is a discriminated union. Text lives at `message.content.text` only when `message.content.type === "text"`. Non-text inbound (images, reactions, etc.) is skipped — replying `fast! ` to a sticker is silly.
+- `Spectrum({ projectId, projectSecret, ... })` requires both fields as `string`; TS narrows after the `if` guard so no non-null assertion is needed.
+- `imessage.config()` with no args selects the project's default cloud iMessage line.
+- `space.responding(fn)` takes a zero-arg callback returning `Promise<T>`.
 
 ```ts
 import { Spectrum } from "spectrum-ts";
@@ -244,8 +249,8 @@ console.log("fast! agent listening for iMessages…");
 
 for await (const [space, message] of app.messages) {
   await space.responding(async () => {
-    const text = message.text ?? "";
-    await message.reply(`fast! ${text}`);
+    if (message.content.type !== "text") return;
+    await message.reply(`fast! ${message.content.text}`);
   });
 }
 ```
@@ -255,7 +260,7 @@ for await (const [space, message] of app.messages) {
 Run: `bun run typecheck`
 Expected: exits 0 with no errors.
 
-If typecheck fails on `message.text` or `imessage.config()`, revisit Task 3 — the field name or call signature differs from what was assumed. Fix `index.ts` to match the installed types. Re-run until clean.
+If typecheck fails, re-read the types under `node_modules/spectrum-ts/dist/` and adjust — do NOT weaken `tsconfig.json`. Re-run until clean.
 
 - [ ] **Step 3: Commit**
 
