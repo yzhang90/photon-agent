@@ -39,6 +39,7 @@ for await (const [space, message] of app.messages) {
     let replyText: string;
     try {
       const intent = await parseIntent(turns);
+      console.log("parsed intent:", intent);
       replyText = formatReply(intent);
       turns.push({ role: "assistant", content: replyText });
       if (turns.length > MAX_TURNS) turns.splice(0, turns.length - MAX_TURNS);
