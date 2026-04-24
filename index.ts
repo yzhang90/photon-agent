@@ -36,6 +36,8 @@ for await (const [space, message] of app.messages) {
     turns.push({ role: "user", content: message.content.text });
     if (turns.length > MAX_TURNS) turns.splice(0, turns.length - MAX_TURNS);
 
+    console.log(`[${senderId}] history:`, turns);
+
     let replyText: string;
     try {
       const intent = await parseIntent(turns);
