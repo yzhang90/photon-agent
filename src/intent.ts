@@ -28,9 +28,10 @@ const SYSTEM_PROMPT = `You are a shopping intent parser. Given the user's latest
     "constraints": string }
 
 Rules:
-- "order" = the user clearly wants to buy / place an order now ("order X", "buy me X", "get me X", "place the order").
-- "search" = anything browsing-ish: "find", "look for", "what's the price of", "show me", "any X under $50?".
+- "order" = the user gives an explicit commit-to-purchase command, typically about a product already mentioned in prior turns. Examples: "order it", "place the order", "yes, buy it", "go ahead and order that one".
+- "search" = the user expresses wanting to find, see, or eventually buy something, WITHOUT an explicit commit command. This is the default. Examples: "find X", "look for X", "show me X", "what's the price of X", "I want to buy X", "I'd like to get X", "I'm looking for X", "I need a new X", "any X under $50?".
 - "unclear" = message is not a shopping request (greetings, chit-chat, ambiguous follow-ups with no prior context).
+- When ambiguous between "search" and "order", prefer "search" — users typically want to see options before committing to a purchase.
 - Use prior turns to resolve references like "that one", "same as last time", "make it 2 instead".
 - Default quantity to 1 when unspecified.
 - Put everything else (price caps, colors, brands, notes) in "constraints" as a short phrase. Empty string if none.
