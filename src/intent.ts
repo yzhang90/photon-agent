@@ -1,4 +1,5 @@
 import { z } from "zod";
+import OpenAI from "openai";
 
 export const Intent = z
   .object({
@@ -18,3 +19,46 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
 };
+
+const SYSTEM_PROMPT = `You are a shopping intent parser. Given the user's latest message (with prior turns for context), output ONLY a JSON object with this shape:
+
+  { "action": "search" | "order" | "unclear",
+    "product": string | null,
+    "quantity": integer >= 1,
+    "constraints": string }
+
+Rules:
+- "order" = the user clearly wants to buy / place an order now ("order X", "buy me X", "get me X", "place the order").
+- "search" = anything browsing-ish: "find", "look for", "what's the price of", "show me", "any X under $50?".
+- "unclear" = message is not a shopping request (greetings, chit-chat, ambiguous follow-ups with no prior context).
+- Use prior turns to resolve references like "that one", "same as last time", "make it 2 instead".
+- Default quantity to 1 when unspecified.
+- Put everything else (price caps, colors, brands, notes) in "constraints" as a short phrase. Empty string if none.
+- product is null ONLY when action is "unclear".`;
+
+const client = new OpenAI({
+  baseURL: "https://openrouter.ai/api/v1",
+  apiKey: process.env.OPENROUTER_API_KEY,
+});
+
+async function callOnce(history: ChatMessage[]): Promise<Intent> {
+  const response = await client.chat.completions.create({
+    model: "anthropic/claude-haiku-4.5",
+    response_format: { type: "json_object" },
+    messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history],
+  });
+
+  const content = response.choices[0]?.message?.content;
+  if (!content) throw new Error("OpenRouter returned empty content");
+
+  return Intent.parse(JSON.parse(content));
+}
+
+export async function parseIntent(history: ChatMessage[]): Promise<Intent> {
+  try {
+    return await callOnce(history);
+  } catch (err) {
+    console.error("parseIntent: first attempt failed, retrying once:", err);
+    return await callOnce(history);
+  }
+}
