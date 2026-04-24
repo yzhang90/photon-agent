@@ -51,7 +51,14 @@ async function callOnce(history: ChatMessage[]): Promise<Intent> {
   const content = response.choices[0]?.message?.content;
   if (!content) throw new Error("OpenRouter returned empty content");
 
-  return Intent.parse(JSON.parse(content));
+  // Claude via OpenRouter often wraps JSON in ```json … ``` fences despite
+  // response_format: json_object. Extract the first {…} body before parsing.
+  const start = content.indexOf("{");
+  const end = content.lastIndexOf("}");
+  if (start === -1 || end <= start) {
+    throw new Error(`No JSON object in response: ${content}`);
+  }
+  return Intent.parse(JSON.parse(content.slice(start, end + 1)));
 }
 
 export async function parseIntent(history: ChatMessage[]): Promise<Intent> {
