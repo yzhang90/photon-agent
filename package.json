@@ -9,7 +9,9 @@
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
-    "spectrum-ts": "^0.8.0"
+    "openai": "^4.77.0",
+    "spectrum-ts": "^0.8.0",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/bun": "^1.3.13",
