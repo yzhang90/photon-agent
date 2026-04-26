@@ -36,22 +36,22 @@ for await (const [space, message] of app.messages) {
     if (!history.has(senderId)) history.set(senderId, []);
     const turns = history.get(senderId)!;
 
+    console.log(`[${senderId}] user: ${message.content.text}`);
     turns.push({ role: "user", content: message.content.text });
-
-    console.log(
-      `[${senderId}] history:\n${JSON.stringify(
-        turns,
-        (_key, value) =>
-          typeof value === "string" ? truncateForLog(value) : value,
-        2,
-      )}`,
-    );
 
     let replyText: string;
     try {
       const { reply, appended } = await runAgent(turns, mcp, senderId);
       turns.push(...appended);
       if (turns.length > MAX_TURNS) turns.splice(0, turns.length - MAX_TURNS);
+      console.log(
+        `[${senderId}] history:\n${JSON.stringify(
+          turns,
+          (_key, value) =>
+            typeof value === "string" ? truncateForLog(value) : value,
+          2,
+        )}`,
+      );
       replyText = reply || "(no reply)";
     } catch (err) {
       console.error(`[${senderId}] agent failed:`, err);
