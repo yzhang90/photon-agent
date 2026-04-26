@@ -1,7 +1,7 @@
 import { Spectrum } from "spectrum-ts";
 import { imessage } from "spectrum-ts/providers/imessage";
-import { parseIntent, type ChatMessage } from "./src/intent";
-import { formatReply } from "./src/reply";
+import { connectFastMcp } from "./src/mcp";
+import { runAgent, truncateForLog, type ChatTurn } from "./src/agent";
 
 const projectId = process.env.PROJECT_ID;
 const projectSecret = process.env.PROJECT_SECRET;
@@ -14,8 +14,11 @@ if (!projectId || !projectSecret || !openrouterApiKey) {
   process.exit(1);
 }
 
-const MAX_TURNS = 10;
-const history = new Map<string, ChatMessage[]>();
+const MAX_TURNS = 30;
+const history = new Map<string, ChatTurn[]>();
+
+const mcp = await connectFastMcp();
+console.log("connected to fast-mcp");
 
 const app = await Spectrum({
   projectId,
@@ -34,22 +37,27 @@ for await (const [space, message] of app.messages) {
     const turns = history.get(senderId)!;
 
     turns.push({ role: "user", content: message.content.text });
-    if (turns.length > MAX_TURNS) turns.splice(0, turns.length - MAX_TURNS);
 
-    console.log(`[${senderId}] history:`, turns);
+    console.log(
+      `[${senderId}] history:\n${JSON.stringify(
+        turns,
+        (_key, value) =>
+          typeof value === "string" ? truncateForLog(value) : value,
+        2,
+      )}`,
+    );
 
     let replyText: string;
     try {
-      const intent = await parseIntent(turns);
-      console.log(`[${senderId}] parsed intent:`, intent);
-      replyText = formatReply(intent);
-      turns.push({ role: "assistant", content: replyText });
+      const { reply, appended } = await runAgent(turns, mcp, senderId);
+      turns.push(...appended);
       if (turns.length > MAX_TURNS) turns.splice(0, turns.length - MAX_TURNS);
+      replyText = reply || "(no reply)";
     } catch (err) {
-      console.error("failed to parse intent after retry:", err);
+      console.error(`[${senderId}] agent failed:`, err);
       replyText = "Sorry, my brain glitched — try again in a sec.";
-      // Deliberately do NOT push an assistant turn for the fallback,
-      // so future parses aren't contaminated by the error message.
+      // Roll the failed user turn back so retries get a clean history.
+      turns.pop();
     }
 
     try {
