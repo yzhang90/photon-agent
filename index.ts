@@ -1,7 +1,7 @@
 import { Spectrum } from "spectrum-ts";
 import { imessage } from "spectrum-ts/providers/imessage";
 import { connectFastMcp } from "./src/mcp";
-import { runAgent, truncateForLog, type ChatTurn } from "./src/agent";
+import { runAgent, type ChatTurn } from "./src/agent";
 
 const projectId = process.env.PROJECT_ID;
 const projectSecret = process.env.PROJECT_SECRET;
@@ -44,17 +44,18 @@ for await (const [space, message] of app.messages) {
       const { reply, appended } = await runAgent(turns, mcp, senderId);
       turns.push(...appended);
       if (turns.length > MAX_TURNS) turns.splice(0, turns.length - MAX_TURNS);
-      console.log(
-        `[${senderId}] history:\n${JSON.stringify(
-          turns,
-          (_key, value) =>
-            typeof value === "string" ? truncateForLog(value) : value,
-          2,
-        )}`,
-      );
       replyText = reply || "(no reply)";
     } catch (err) {
       console.error(`[${senderId}] agent failed:`, err);
+      // OpenRouter wraps the upstream provider's reason in error.metadata,
+      // which Bun's default printer truncates. Dump it explicitly.
+      const anyErr = err as { error?: unknown; status?: number };
+      if (anyErr?.error) {
+        console.error(
+          `[${senderId}] agent failed (provider detail):`,
+          JSON.stringify(anyErr.error, null, 2),
+        );
+      }
       replyText = "Sorry, my brain glitched — try again in a sec.";
       // Roll the failed user turn back so retries get a clean history.
       turns.pop();

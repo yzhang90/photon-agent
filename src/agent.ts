@@ -27,8 +27,8 @@ Hard rules:
 Bad reply (do not do this): "**AirPods 4** — *$99* (USB-C). [more](https://...)"
 Good reply: "AirPods 4 — $99. Apple, USB-C, 30 hr battery."`;
 
-const MAX_TOOL_ITERATIONS = 6;
-const LOG_TRUNCATE = 600;
+const MAX_TOOL_ITERATIONS = 10;
+const LOG_TRUNCATE = 60000;
 
 export function truncateForLog(s: string): string {
   if (s.length <= LOG_TRUNCATE) return s;
@@ -59,8 +59,11 @@ export async function runAgent(
     typeof lastUser?.content === "string" ? lastUser.content : "";
 
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
+    console.log(
+      `[${senderId}] iter ${i + 1}/${MAX_TOOL_ITERATIONS} → model (messages=${messages.length})`,
+    );
     const resp = await client.chat.completions.create({
-      model: "anthropic/claude-haiku-4.5",
+      model: "anthropic/claude-sonnet-4.6",
       messages,
       tools,
     });
@@ -115,10 +118,26 @@ export async function runAgent(
     const reply = msg.content?.trim() ?? "";
     const finalTurn: ChatTurn = { role: "assistant", content: reply };
     appended.push(finalTurn);
+    console.log(
+      `[${senderId}] appended:\n${JSON.stringify(
+        appended,
+        (_key, value) =>
+          typeof value === "string" ? truncateForLog(value) : value,
+        2,
+      )}`,
+    );
     return { reply, appended };
   }
 
   const fallback = "Sorry, I got tangled up — can you try rephrasing?";
   appended.push({ role: "assistant", content: fallback });
+  console.log(
+    `[${senderId}] appended:\n${JSON.stringify(
+      appended,
+      (_key, value) =>
+        typeof value === "string" ? truncateForLog(value) : value,
+      2,
+    )}`,
+  );
   return { reply: fallback, appended };
 }
