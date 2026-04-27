@@ -1,15 +1,7 @@
-import OpenAI from "openai";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type {
-  ChatCompletionMessageParam,
-  ChatCompletionMessageToolCall,
-} from "openai/resources/chat/completions";
-import { callToolGated, listToolSchemas } from "./mcp";
-
-const client = new OpenAI({
-  baseURL: "https://openrouter.ai/api/v1",
-  apiKey: process.env.OPENROUTER_API_KEY,
-});
+import { getModel, type AssistantMessage, type Message } from "@mariozechner/pi-ai";
+import { Agent, type AgentMessage } from "@mariozechner/pi-agent-core";
+import { CONFIRM_RE, SPEND_TOOLS, mcpToolsAsAgentTools } from "./mcp";
 
 export const SYSTEM_PROMPT = `You are a shopping assistant for the Fast Shop marketplace, talking to the user via text message.
 
@@ -27,7 +19,6 @@ Hard rules:
 Bad reply (do not do this): "**AirPods 4** — *$99* (USB-C). [more](https://...)"
 Good reply: "AirPods 4 — $99. Apple, USB-C, 30 hr battery."`;
 
-const MAX_TOOL_ITERATIONS = 10;
 const LOG_TRUNCATE = 60000;
 
 export function truncateForLog(s: string): string {
@@ -35,102 +26,115 @@ export function truncateForLog(s: string): string {
   return `${s.slice(0, LOG_TRUNCATE)}…[+${s.length - LOG_TRUNCATE} chars]`;
 }
 
-export type ChatTurn = ChatCompletionMessageParam;
+export type ChatTurn = AgentMessage;
 
 export type AgentResult = {
   reply: string;
   appended: ChatTurn[];
 };
 
+const MODEL = getModel("openrouter", "anthropic/claude-sonnet-4.6");
+
+function extractText(message: AssistantMessage): string {
+  return message.content
+    .filter((c): c is Extract<typeof c, { type: "text" }> => c.type === "text")
+    .map((c) => c.text)
+    .join("")
+    .trim();
+}
+
 export async function runAgent(
   history: ChatTurn[],
   mcp: Client,
   senderId: string,
 ): Promise<AgentResult> {
-  const tools = await listToolSchemas(mcp);
-  const messages: ChatTurn[] = [
-    { role: "system", content: SYSTEM_PROMPT },
-    ...history,
-  ];
-  const appended: ChatTurn[] = [];
+  const tools = await mcpToolsAsAgentTools(mcp);
 
   const lastUser = [...history].reverse().find((m) => m.role === "user");
   const lastUserText =
     typeof lastUser?.content === "string" ? lastUser.content : "";
 
-  for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
-    console.log(
-      `[${senderId}] iter ${i + 1}/${MAX_TOOL_ITERATIONS} → model (messages=${messages.length})`,
-    );
-    const resp = await client.chat.completions.create({
-      model: "anthropic/claude-sonnet-4.6",
-      messages,
+  const agent = new Agent({
+    initialState: {
+      systemPrompt: SYSTEM_PROMPT,
+      model: MODEL,
       tools,
-    });
-    const msg = resp.choices[0]?.message;
-    if (!msg) throw new Error("OpenRouter returned no message");
-
-    const toolCalls = msg.tool_calls as
-      | ChatCompletionMessageToolCall[]
-      | undefined;
-
-    if (toolCalls && toolCalls.length > 0) {
-      const assistantTurn: ChatTurn = {
-        role: "assistant",
-        content: msg.content ?? "",
-        tool_calls: toolCalls,
-      };
-      messages.push(assistantTurn);
-      appended.push(assistantTurn);
-
-      for (const tc of toolCalls) {
-        let args: Record<string, unknown> = {};
-        try {
-          args = tc.function.arguments
-            ? JSON.parse(tc.function.arguments)
-            : {};
-        } catch {
-          // leave args = {}; the tool will reject if it needed something
-        }
-        console.log(
-          `[${senderId}] tool call: ${tc.function.name} args=${JSON.stringify(args)}`,
+      messages: history,
+    },
+    convertToLlm: (msgs) => msgs as Message[],
+    getApiKey: () => process.env.OPENROUTER_API_KEY,
+    beforeToolCall: async ({ toolCall }) => {
+      if (SPEND_TOOLS.has(toolCall.name) && !CONFIRM_RE.test(lastUserText)) {
+        console.warn(
+          `[${senderId}] spend-gate: blocked ${toolCall.name} — no confirmation in last user message`,
         );
-        const resultText = await callToolGated(
-          mcp,
-          tc.function.name,
-          args,
-          lastUserText,
-        );
-        console.log(
-          `[${senderId}] tool result (${tc.function.name}): ${truncateForLog(resultText)}`,
-        );
-        const toolTurn: ChatTurn = {
-          role: "tool",
-          tool_call_id: tc.id,
-          content: resultText,
+        return {
+          block: true,
+          reason: JSON.stringify({
+            error: "spend_gate",
+            message: `Refusing to call ${toolCall.name}: the user has not given an explicit confirmation phrase in their most recent message. Ask the user to confirm with words like "yes", "confirm", "pay", "proceed", or "authorize" before retrying.`,
+          }),
         };
-        messages.push(toolTurn);
-        appended.push(toolTurn);
       }
-      continue;
-    }
+      return undefined;
+    },
+  });
 
-    const reply = msg.content?.trim() ?? "";
-    const finalTurn: ChatTurn = { role: "assistant", content: reply };
-    appended.push(finalTurn);
-    console.log(
-      `[${senderId}] appended:\n${JSON.stringify(
-        appended,
-        (_key, value) =>
-          typeof value === "string" ? truncateForLog(value) : value,
-        2,
-      )}`,
-    );
-    return { reply, appended };
+  const beforeCount = agent.state.messages.length;
+
+  const unsubscribe = agent.subscribe((event) => {
+    if (event.type === "tool_execution_start") {
+      console.log(
+        `[${senderId}] tool call: ${event.toolName} args=${JSON.stringify(event.args)}`,
+      );
+    } else if (event.type === "tool_execution_end") {
+      const text =
+        typeof event.result === "string"
+          ? event.result
+          : JSON.stringify(event.result);
+      console.log(
+        `[${senderId}] tool result (${event.toolName})${event.isError ? " ERROR" : ""}: ${truncateForLog(text)}`,
+      );
+    } else if (event.type === "turn_start") {
+      console.log(
+        `[${senderId}] turn → model (messages=${agent.state.messages.length})`,
+      );
+    }
+  });
+
+  const lastUserMessage = lastUser as Message | undefined;
+  if (!lastUserMessage || lastUserMessage.role !== "user") {
+    unsubscribe();
+    throw new Error("runAgent: history has no user message to prompt with");
   }
 
-  const fallback = "Sorry, I got tangled up — can you try rephrasing?";
-  appended.push({ role: "assistant", content: fallback });
+  // Agent.prompt expects state.messages NOT to already include the prompt.
+  // history already does — drop the trailing user message before priming state,
+  // then call prompt() with that user message's text.
+  agent.state.messages = history.slice(0, -1);
+
+  const userText =
+    typeof lastUserMessage.content === "string"
+      ? lastUserMessage.content
+      : lastUserMessage.content
+          .filter((c): c is Extract<typeof c, { type: "text" }> => c.type === "text")
+          .map((c) => c.text)
+          .join("");
+
+  await agent.prompt(userText);
+  unsubscribe();
+
+  const finalMessages = agent.state.messages;
+  // The caller already pushed the user turn before runAgent. We only return
+  // the assistant + tool messages produced during this run.
+  const appended = finalMessages.slice(beforeCount) as ChatTurn[];
+
+  const lastAssistant = [...finalMessages]
+    .reverse()
+    .find((m): m is AssistantMessage => m.role === "assistant");
+
+  const reply = lastAssistant ? extractText(lastAssistant) : "";
+
   console.log(
     `[${senderId}] appended:\n${JSON.stringify(
       appended,
@@ -139,5 +143,6 @@ export async function runAgent(
       2,
     )}`,
   );
-  return { reply: fallback, appended };
+
+  return { reply, appended };
 }

@@ -1,5 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { TSchema } from "@mariozechner/pi-ai";
+import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
 
 const FAST_MCP_SERVER_PATH =
   process.env.FAST_MCP_SERVER_PATH ??
@@ -7,23 +9,14 @@ const FAST_MCP_SERVER_PATH =
 
 const FAST_MCP_COMMAND = process.env.FAST_MCP_COMMAND ?? "node";
 
-const SPEND_TOOLS = new Set(["fast_shop_create_order", "fast_wallet_send"]);
-const CONFIRM_RE =
+export const SPEND_TOOLS = new Set([
+  "fast_shop_create_order",
+  "fast_wallet_send",
+]);
+export const CONFIRM_RE =
   /\b(yes|yep|yeah|confirm|confirmed|pay|proceed|authorize|authorised|authorized|do it|go ahead)\b/i;
 
-export async function listToolSchemas(client: Client) {
-  const { tools } = await client.listTools();
-  return tools.map((t) => ({
-    type: "function" as const,
-    function: {
-      name: t.name,
-      description: t.description ?? "",
-      parameters: t.inputSchema as Record<string, unknown>,
-    },
-  }));
-}
-
-export function extractToolText(result: {
+function extractToolText(result: {
   content?: Array<{ type?: string; text?: string }>;
 }): string {
   const blocks = result.content ?? [];
@@ -35,28 +28,50 @@ export function extractToolText(result: {
   return parts.join("\n");
 }
 
-export async function callToolGated(
+export async function mcpToolsAsAgentTools(
   client: Client,
-  name: string,
-  args: Record<string, unknown>,
-  lastUserText: string,
-): Promise<string> {
-  if (SPEND_TOOLS.has(name) && !CONFIRM_RE.test(lastUserText)) {
-    console.warn(`[spend-gate] blocked ${name} — last user msg lacked confirmation`);
-    return JSON.stringify({
-      error: "spend_gate",
-      message: `Refusing to call ${name}: the user has not given an explicit confirmation phrase in their most recent message. Ask the user to confirm with words like "yes", "confirm", "pay", "proceed", or "authorize" before retrying.`,
-    });
-  }
-  try {
-    const result = await client.callTool({ name, arguments: args });
-    return extractToolText(result as { content?: Array<{ type?: string; text?: string }> });
-  } catch (err) {
-    return JSON.stringify({
-      error: "tool_call_failed",
-      message: err instanceof Error ? err.message : String(err),
-    });
-  }
+): Promise<AgentTool[]> {
+  const { tools } = await client.listTools();
+  return tools.map<AgentTool>((t) => ({
+    name: t.name,
+    label: t.name,
+    description: t.description ?? "",
+    parameters: t.inputSchema as unknown as TSchema,
+    prepareArguments: (args) => args as Record<string, unknown>,
+    execute: async (
+      _toolCallId,
+      params,
+    ): Promise<AgentToolResult<unknown>> => {
+      try {
+        const result = await client.callTool({
+          name: t.name,
+          arguments: params as Record<string, unknown>,
+        });
+        const text = extractToolText(
+          result as { content?: Array<{ type?: string; text?: string }> },
+        );
+        return {
+          content: [{ type: "text", text }],
+          details: result,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "tool_call_failed",
+                message,
+              }),
+            },
+          ],
+          details: { error: message },
+          isError: true,
+        } as AgentToolResult<unknown> & { isError: true };
+      }
+    },
+  }));
 }
 
 export async function connectFastMcp(): Promise<Client> {
@@ -68,4 +83,3 @@ export async function connectFastMcp(): Promise<Client> {
   await client.connect(transport);
   return client;
 }
-

@@ -37,7 +37,11 @@ for await (const [space, message] of app.messages) {
     const turns = history.get(senderId)!;
 
     console.log(`[${senderId}] user: ${message.content.text}`);
-    turns.push({ role: "user", content: message.content.text });
+    turns.push({
+      role: "user",
+      content: message.content.text,
+      timestamp: Date.now(),
+    });
 
     let replyText: string;
     try {
