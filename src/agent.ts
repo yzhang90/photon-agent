@@ -56,7 +56,12 @@ export type AgentResult = {
   appended: ChatTurn[];
 };
 
-const MODEL = getModel("openrouter", "anthropic/claude-sonnet-4.6");
+// pi-ai's getModel uses a literal-string union for the model id. The env
+// value is operator-supplied; we trust them and let getModel throw at
+// startup if the value isn't recognized.
+const MODEL_ID = (process.env.BACKEND_MODEL ??
+  "anthropic/claude-sonnet-4.6") as Parameters<typeof getModel>[1];
+const MODEL = getModel("openrouter", MODEL_ID);
 
 function extractText(message: AssistantMessage): string {
   return message.content
