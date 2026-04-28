@@ -21,6 +21,27 @@ export const CONFIRM_RE =
 // from this constant.
 export const SPEND_GATE_ERROR_CODE = "spend_gate";
 
+// MCP's RequestOptions.timeout defaults to 60s. Spend tools poll the
+// merchant until terminal state and can run longer than that, so bump
+// the per-request timeout. Must stay above RUN_TIMEOUT_MS in agent.ts
+// so the agent-level wall-clock is the binding upper bound — otherwise
+// MCP would reject the call with a "timeout" error before the merchant
+// has a chance to settle, and we'd lose the real toolResult.
+export const SPEND_TOOL_REQUEST_TIMEOUT_MS = 180_000;
+
+export function requestOptionsForTool(
+  toolName: string,
+  signal: AbortSignal,
+): { signal?: AbortSignal; timeout?: number } {
+  // Spend tools may have moved real money on the merchant side. We never
+  // want abort to orphan an in-flight order, so we don't forward the
+  // signal — let the call run to completion and surface the toolResult.
+  if (SPEND_TOOLS.has(toolName)) {
+    return { timeout: SPEND_TOOL_REQUEST_TIMEOUT_MS };
+  }
+  return { signal };
+}
+
 function extractToolText(result: {
   content?: Array<{ type?: string; text?: string }>;
 }): string {
@@ -46,12 +67,17 @@ export async function mcpToolsAsAgentTools(
     execute: async (
       _toolCallId,
       params,
+      signal,
     ): Promise<AgentToolResult<unknown>> => {
       try {
-        const result = await client.callTool({
-          name: t.name,
-          arguments: params as Record<string, unknown>,
-        });
+        const result = await client.callTool(
+          {
+            name: t.name,
+            arguments: params as Record<string, unknown>,
+          },
+          undefined,
+          requestOptionsForTool(t.name, signal ?? new AbortController().signal),
+        );
         const text = extractToolText(
           result as { content?: Array<{ type?: string; text?: string }> },
         );

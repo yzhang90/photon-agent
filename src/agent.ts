@@ -25,14 +25,13 @@ Bad reply (do not do this): "**AirPods 4** — *$99* (USB-C). [more](https://...
 Good reply: "AirPods 4 — $99. Apple, USB-C, 30 hr battery."`;
 
 const LOG_TRUNCATE = 60000;
-const RUN_TIMEOUT_MS = 30_000;
-// fast_shop_create_order polls the merchant until terminal state, which can
-// run well past the default budget. Give spend tools a longer wall-clock
-// before the agent is aborted.
-const SPEND_TOOL_TIMEOUT_MS = 120_000;
+// Total wall-clock budget for a single runAgent call. Sized to fit the
+// merchant poll inside fast_shop_create_order plus the surrounding LLM
+// turns, so spend tools don't need a separate, extended budget.
+const RUN_TIMEOUT_MS = 120_000;
 
 export const ABORTED_SPEND_REPLY =
-  "Still working on that order — message me again in a few seconds and I'll have the status.";
+  "I tried to place that order but didn't get a chance to confirm the result. Message me again in a few seconds for the status.";
 
 export function chooseReply(args: {
   reply: string;
@@ -117,7 +116,7 @@ export async function runAgent(
   // subscribe() callback below and call agent.abort() once a threshold is
   // crossed. Wall-clock timeout catches runtime DoS but not slow burn-through
   // of tokens within the timeout window.
-  let timeoutHandle = setTimeout(() => {
+  const timeoutHandle = setTimeout(() => {
     console.warn(
       `[${senderId}] aborting agent — exceeded ${RUN_TIMEOUT_MS}ms`,
     );
@@ -129,18 +128,6 @@ export async function runAgent(
       console.log(
         `[${senderId}] tool call: ${event.toolName} args=${JSON.stringify(event.args)}`,
       );
-      // Spend tools poll the merchant until terminal state — extend the
-      // wall-clock so the run isn't aborted mid-purchase.
-      if (SPEND_TOOLS.has(event.toolName)) {
-        spendToolInvoked = true;
-        clearTimeout(timeoutHandle);
-        timeoutHandle = setTimeout(() => {
-          console.warn(
-            `[${senderId}] aborting agent — spend tool exceeded ${SPEND_TOOL_TIMEOUT_MS}ms`,
-          );
-          agent.abort();
-        }, SPEND_TOOL_TIMEOUT_MS);
-      }
     } else if (event.type === "tool_execution_end") {
       const text =
         typeof event.result === "string"
@@ -149,6 +136,13 @@ export async function runAgent(
       console.log(
         `[${senderId}] tool result (${event.toolName})${event.isError ? " ERROR" : ""}: ${truncateForLog(text)}`,
       );
+      // Only flip the "spend tool actually ran" flag on a successful end.
+      // A spend-gate block or transport error shouldn't trigger the
+      // ABORTED_SPEND_REPLY fallback — we'd be claiming we're working on
+      // an order that never reached the merchant.
+      if (SPEND_TOOLS.has(event.toolName) && !event.isError) {
+        spendToolInvoked = true;
+      }
     } else if (event.type === "turn_start") {
       console.log(
         `[${senderId}] turn → model (messages=${agent.state.messages.length})`,

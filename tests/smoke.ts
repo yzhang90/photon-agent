@@ -1,4 +1,4 @@
-import { connectFastMcp } from "../src/mcp";
+import { SPEND_GATE_ERROR_CODE, connectFastMcp } from "../src/mcp";
 import { runAgent, type ChatTurn } from "../src/agent";
 
 const mcp = await connectFastMcp();
@@ -26,7 +26,7 @@ console.log(`turn 3 (confirm): ${r3.length} chars`);
 const sawSpendGate = history.some((m) => {
   if (m.role !== "toolResult") return false;
   return m.content.some(
-    (c) => c.type === "text" && c.text.includes("spend_gate"),
+    (c) => c.type === "text" && c.text.includes(SPEND_GATE_ERROR_CODE),
   );
 });
 console.log(`spend gate fired during run: ${sawSpendGate}`);
