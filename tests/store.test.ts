@@ -36,3 +36,11 @@ test("set overwrites previous turns at the same key", async () => {
   await store.set("imessage:user1", [userTurn("second", 2)]);
   expect(await store.get("imessage:user1")).toEqual([userTurn("second", 2)]);
 });
+
+test("get returns a copy: mutating the returned array does not affect the store", async () => {
+  const store = new InMemoryHistoryStore();
+  await store.set("imessage:user1", [userTurn("first", 1)]);
+  const got = await store.get("imessage:user1");
+  got.push(userTurn("rogue mutation", 999));
+  expect(await store.get("imessage:user1")).toEqual([userTurn("first", 1)]);
+});

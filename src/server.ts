@@ -9,9 +9,8 @@ const MAX_TURNS = 30;
 
 const port = Number.parseInt(process.env.BACKEND_PORT ?? "3000", 10);
 const apiKeys = parseApiKeys(process.env.BACKEND_API_KEYS ?? "");
-const openrouterApiKey = process.env.OPENROUTER_API_KEY;
 
-if (!openrouterApiKey) {
+if (!process.env.OPENROUTER_API_KEY) {
   console.error("Missing OPENROUTER_API_KEY in environment");
   process.exit(1);
 }

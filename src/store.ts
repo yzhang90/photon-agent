@@ -9,7 +9,11 @@ export class InMemoryHistoryStore implements HistoryStore {
   private readonly map = new Map<string, ChatTurn[]>();
 
   async get(identityKey: string): Promise<ChatTurn[]> {
-    return this.map.get(identityKey) ?? [];
+    // Return a shallow copy so callers can mutate the array (e.g. push
+    // appended turns) without aliasing into our internal state. Callers
+    // must call set() to persist the result.
+    const stored = this.map.get(identityKey);
+    return stored ? [...stored] : [];
   }
 
   async set(identityKey: string, turns: ChatTurn[]): Promise<void> {
