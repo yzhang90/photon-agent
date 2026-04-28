@@ -2,14 +2,14 @@ import { Spectrum } from "spectrum-ts";
 import { imessage } from "spectrum-ts/providers/imessage";
 import type { ChatRequest, ChatResponse } from "../../shared/wire";
 
-const projectId = process.env.PROJECT_ID;
-const projectSecret = process.env.PROJECT_SECRET;
+const projectId = process.env.SPECTRUM_PROJECT_ID;
+const projectSecret = process.env.SPECTRUM_PROJECT_SECRET;
 const backendUrl = process.env.BACKEND_URL;
 const backendApiKey = process.env.BACKEND_API_KEY;
 
 if (!projectId || !projectSecret || !backendUrl || !backendApiKey) {
   console.error(
-    "Missing PROJECT_ID, PROJECT_SECRET, BACKEND_URL, or BACKEND_API_KEY in environment",
+    "Missing SPECTRUM_PROJECT_ID, SPECTRUM_PROJECT_SECRET, BACKEND_URL, or BACKEND_API_KEY in environment",
   );
   process.exit(1);
 }
