@@ -6,6 +6,8 @@
   "scripts": {
     "start": "bun run index.ts",
     "dev": "bun run --watch index.ts",
+    "start:backend": "bun run src/server.ts",
+    "dev:backend": "bun run --watch src/server.ts",
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
