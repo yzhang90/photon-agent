@@ -4,10 +4,10 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "bun run index.ts",
-    "dev": "bun run --watch index.ts",
     "start:backend": "bun run src/server.ts",
     "dev:backend": "bun run --watch src/server.ts",
+    "start:photon": "bun run frontends/photon/index.ts",
+    "dev:photon": "bun run --watch frontends/photon/index.ts",
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
