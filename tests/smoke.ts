@@ -5,9 +5,8 @@ const mcp = await connectFastMcp();
 console.log("connected to fast-mcp");
 
 async function ask(history: ChatTurn[], text: string) {
-  history.push({ role: "user", content: text, timestamp: Date.now() });
   console.log(`\n>>> USER: ${text}`);
-  const { reply, appended } = await runAgent(history, mcp, "smoke");
+  const { reply, appended } = await runAgent(history, mcp, "smoke", text);
   history.push(...appended);
   console.log(`<<< AGENT: ${reply}`);
   return reply;

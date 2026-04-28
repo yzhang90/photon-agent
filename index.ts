@@ -2,6 +2,7 @@ import { Spectrum } from "spectrum-ts";
 import { imessage } from "spectrum-ts/providers/imessage";
 import { connectFastMcp } from "./src/mcp";
 import { runAgent, type ChatTurn } from "./src/agent";
+import { truncateHistory } from "./src/history";
 
 const projectId = process.env.PROJECT_ID;
 const projectSecret = process.env.PROJECT_SECRET;
@@ -36,18 +37,16 @@ for await (const [space, message] of app.messages) {
     if (!history.has(senderId)) history.set(senderId, []);
     const turns = history.get(senderId)!;
 
-    console.log(`[${senderId}] user: ${message.content.text}`);
-    turns.push({
-      role: "user",
-      content: message.content.text,
-      timestamp: Date.now(),
-    });
+    const userText = message.content.text;
+    console.log(`[${senderId}] user: ${userText}`);
 
     let replyText: string;
     try {
-      const { reply, appended } = await runAgent(turns, mcp, senderId);
+      const { reply, appended } = await runAgent(turns, mcp, senderId, userText);
       turns.push(...appended);
-      if (turns.length > MAX_TURNS) turns.splice(0, turns.length - MAX_TURNS);
+      if (turns.length > MAX_TURNS) {
+        history.set(senderId, truncateHistory(turns, MAX_TURNS));
+      }
       replyText = reply || "(no reply)";
     } catch (err) {
       console.error(`[${senderId}] agent failed:`, err);
@@ -61,8 +60,6 @@ for await (const [space, message] of app.messages) {
         );
       }
       replyText = "Sorry, my brain glitched — try again in a sec.";
-      // Roll the failed user turn back so retries get a clean history.
-      turns.pop();
     }
 
     try {

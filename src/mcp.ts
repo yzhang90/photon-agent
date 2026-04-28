@@ -16,6 +16,11 @@ export const SPEND_TOOLS = new Set([
 export const CONFIRM_RE =
   /\b(yes|yep|yeah|confirm|confirmed|pay|proceed|authorize|authorised|authorized|do it|go ahead)\b/i;
 
+// Wire-level token that pairs the runtime spend-gate hook with the system
+// prompt's recovery rule. Renaming requires no other edits — both sites read
+// from this constant.
+export const SPEND_GATE_ERROR_CODE = "spend_gate";
+
 function extractToolText(result: {
   content?: Array<{ type?: string; text?: string }>;
 }): string {
